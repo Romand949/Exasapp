@@ -40,7 +40,6 @@ jobs:
         with:
           gradle-version: 8.7
 
-      # DIPERBAIKI: Menambahkan fallback default agar password tidak pernah kosong (null)
       - name: Siapkan keystore signing
         id: keystore
         run: |
@@ -75,7 +74,6 @@ jobs:
           echo "QR_KEY_ALIAS=${{ steps.keystore.outputs.key_alias }}" >> "$GITHUB_ENV"
           echo "QR_KEY_PASSWORD=${{ steps.keystore.outputs.key_pass }}" >> "$GITHUB_ENV"
 
-      # DIPERBAIKI: Meneruskan variabel baik lewat ENV maupun properti Gradle (-P)
       - name: Build debug APK
         run: >
           gradle assembleDebug --no-daemon
@@ -84,13 +82,21 @@ jobs:
           -PQR_KEY_ALIAS="$QR_KEY_ALIAS"
           -PQR_KEY_PASSWORD="$QR_KEY_PASSWORD"
 
-      - name: Read version from app/build.gradle
+      - name: Read version from build output
         id: ver
         run: |
-          VERSION_CODE=$(grep -m1 "versionCode" app/build.gradle | grep -o '[0-9]\+')
-          VERSION_NAME=$(grep -m1 "versionName" app/build.gradle | sed -E 's/.*versionName "([^"]+)".*/\1/')
-          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
-          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          METADATA_FILE=$(find app/build/outputs/apk/debug -name "output-metadata.json" | head -n 1)
+          if [ -f "$METADATA_FILE" ]; then
+            VERSION_CODE=$(jq -r '.elements[0].versionCode' "$METADATA_FILE")
+            VERSION_NAME=$(jq -r '.elements[0].versionName' "$METADATA_FILE")
+          else
+            GRADLE_FILE=$([ -f "app/build.gradle.kts" ] && echo "app/build.gradle.kts" || echo "app/build.gradle")
+            VERSION_CODE=$(grep -m1 "versionCode" "$GRADLE_FILE" | grep -o '[0-9]\+' || echo "1")
+            VERSION_NAME=$(grep -m1 "versionName" "$GRADLE_FILE" | sed -E 's/.*versionName[[:space:]=]+"([^"]+)".*/\1/' || echo "1.0")
+          fi
+          echo "Detected Version: $VERSION_NAME ($VERSION_CODE)"
+          echo "code=${VERSION_CODE:-1}" >> "$GITHUB_OUTPUT"
+          echo "name=${VERSION_NAME:-1.0}" >> "$GITHUB_OUTPUT"
 
       - name: Generate version.json (buat fitur Cek Update)
         run: |
