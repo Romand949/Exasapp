@@ -18,9 +18,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Repo sengaja cuma dibiarkan berisi project.zip + workflow ini saja.
-      # Langkah ini yang mengekstrak isi project.zip ke dalam checkout,
-      # jadi source code tetap rapi di 1 file zip, tidak berantakan di repo.
       - name: Extract project.zip
         run: |
           if [ ! -f project.zip ]; then
@@ -43,8 +40,27 @@ jobs:
         with:
           gradle-version: 8.7
 
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
+      - name: Decode Keystore
+        run: |
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > release.jks
+
+      - name: Build release APK
+        run: gradle assembleRelease --no-daemon
+
+      - name: Sign Release APK
+        run: |
+          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
+          $BUILD_TOOLS/zipalign -p -f 4 app/build/outputs/apk/release/app-release-unsigned.apk app/build/outputs/apk/release/app-release-aligned.apk
+          $BUILD_TOOLS/apksigner sign \
+            --ks release.jks \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --ks-key-alias "${{ secrets.KEY_ALIAS }}" \
+            --key-pass env:KEY_PASSWORD \
+            --out app/build/outputs/apk/release/app-release.apk \
+            app/build/outputs/apk/release/app-release-aligned.apk
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
 
       - name: Read version from app/build.gradle
         id: ver
@@ -60,7 +76,7 @@ jobs:
           {
             "versionCode": ${{ steps.ver.outputs.code }},
             "versionName": "${{ steps.ver.outputs.name }}",
-            "apkUrl": "https://github.com/${{ github.repository }}/releases/latest/download/app-debug.apk",
+            "apkUrl": "https://github.com{{ github.repository }}/releases/latest/download/app-release.apk",
             "changelog": "Build otomatis dari commit ${{ github.sha }}"
           }
           JSON
@@ -68,8 +84,8 @@ jobs:
       - name: Upload APK artifact (cadangan, selain Release)
         uses: actions/upload-artifact@v4
         with:
-          name: qr-cbt-decoder-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: qr-cbt-decoder-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
 
       - name: Buat / update GitHub Release (dipakai utk auto-update)
         uses: softprops/action-gh-release@v2
@@ -78,5 +94,5 @@ jobs:
           name: "QR CBT Decoder v${{ steps.ver.outputs.name }} (build ${{ github.run_number }})"
           make_latest: true
           files: |
-            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/release/app-release.apk
             version.json
