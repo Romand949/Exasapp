@@ -5,7 +5,7 @@ on:
   push:
     branches: [ main ]
     paths:
-      - 'project.zip'
+      - '*.zip'
       - '.github/workflows/build-apk.yml'
 
 permissions:
@@ -18,13 +18,36 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract project.zip
+      - name: Extract ZIP
         run: |
-          if [ ! -f project.zip ]; then
-            echo "project.zip tidak ditemukan di root repo. Upload file project.zip hasil build dari Claude ke root repo ini." >&2
+          ZIP_FILE=$(ls *.zip 2>/dev/null | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "File .zip tidak ditemukan di root repo." >&2
             exit 1
           fi
-          unzip -o project.zip -d .
+          echo "Mengekstrak $ZIP_FILE ..."
+          unzip -o "$ZIP_FILE" -d .
+
+      - name: Update Nama Aplikasi & Ikon Otomatis
+        run: |
+          # 1. Ubah nama aplikasi di AndroidManifest.xml menjadi Exassapp
+          sed -i 's/android:label="[^"]*"/android:label="Exassapp"/g' app/src/main/AndroidManifest.xml
+
+          # 2. Download ikon dari Catbox dan resize ke semua ukuran mipmap Android
+          curl -sL "https://catbox.moe" -o icon_source.png
+
+          declare -A SIZES=( ["mdpi"]=48 ["hdpi"]=72 ["xhdpi"]=96 ["xxhdpi"]=144 ["xxxhdpi"]=192 )
+          for DENSITY in "${!SIZES[@]}"; do
+            SIZE=${SIZES[$DENSITY]}
+            DIR="app/src/main/res/mipmap-$DENSITY"
+            mkdir -p "$DIR"
+            rm -f "$DIR/ic_launcher.webp" "$DIR/ic_launcher_round.webp"
+            convert icon_source.png -resize "${SIZE}x${SIZE}" "$DIR/ic_launcher.png"
+            cp "$DIR/ic_launcher.png" "$DIR/ic_launcher_round.png"
+          done
+
+          # Hapus Adaptive Icon XML jika ada agar sistem memakai ic_launcher.png
+          rm -rf app/src/main/res/mipmap-anydpi-v26
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -84,14 +107,14 @@ jobs:
       - name: Upload APK artifact (cadangan, selain Release)
         uses: actions/upload-artifact@v4
         with:
-          name: qr-cbt-decoder-release-apk
+          name: exassapp-release-apk
           path: app/build/outputs/apk/release/app-release.apk
 
       - name: Buat / update GitHub Release (dipakai utk auto-update)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: "QR CBT Decoder v${{ steps.ver.outputs.name }} (build ${{ github.run_number }})"
+          name: "Exassapp v${{ steps.ver.outputs.name }} (build ${{ github.run_number }})"
           make_latest: true
           files: |
             app/build/outputs/apk/release/app-release.apk
