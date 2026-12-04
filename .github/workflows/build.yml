@@ -33,18 +33,24 @@ jobs:
           # 1. Ubah nama aplikasi di AndroidManifest.xml menjadi Exassapp
           sed -i 's/android:label="[^"]*"/android:label="Exassapp"/g' app/src/main/AndroidManifest.xml
 
-          # 2. Download ikon dari Catbox dan resize ke semua ukuran mipmap Android
+          # 2. Download ikon dari Catbox dan resize menggunakan Python
           curl -sL "https://catbox.moe" -o icon_source.png
+          pip install -q Pillow
+          python3 -c '
+          import os, glob
+          from PIL import Image
 
-          declare -A SIZES=( ["mdpi"]=48 ["hdpi"]=72 ["xhdpi"]=96 ["xxhdpi"]=144 ["xxxhdpi"]=192 )
-          for DENSITY in "${!SIZES[@]}"; do
-            SIZE=${SIZES[$DENSITY]}
-            DIR="app/src/main/res/mipmap-$DENSITY"
-            mkdir -p "$DIR"
-            rm -f "$DIR/ic_launcher.webp" "$DIR/ic_launcher_round.webp"
-            convert icon_source.png -resize "${SIZE}x${SIZE}" "$DIR/ic_launcher.png"
-            cp "$DIR/ic_launcher.png" "$DIR/ic_launcher_round.png"
-          done
+          img = Image.open("icon_source.png").convert("RGBA")
+          sizes = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
+          for density, size in sizes.items():
+              d = f"app/src/main/res/mipmap-{density}"
+              os.makedirs(d, exist_ok=True)
+              for f in glob.glob(f"{d}/ic_launcher*.webp"):
+                  os.remove(f)
+              resized = img.resize((size, size), Image.Resampling.LANCZOS)
+              resized.save(f"{d}/ic_launcher.png")
+              resized.save(f"{d}/ic_launcher_round.png")
+          '
 
           # Hapus Adaptive Icon XML jika ada agar sistem memakai ic_launcher.png
           rm -rf app/src/main/res/mipmap-anydpi-v26
