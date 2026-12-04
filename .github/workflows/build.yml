@@ -18,8 +18,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Repo sengaja dibiarkan cuma berisi project.zip + workflow ini saja.
-      # Langkah ini yang mengekstrak isi project.zip ke dalam checkout.
       - name: Extract project.zip
         run: |
           if [ ! -f project.zip ]; then
@@ -34,7 +32,6 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      # DIPERBAIKI: Menggunakan @v4 agar tidak memanggil paket 'tools' yang sudah dihapus Google
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
@@ -43,22 +40,20 @@ jobs:
         with:
           gradle-version: 8.7
 
-      # ===== Keystore tetap, supaya fitur "Cek Update" beneran bisa pasang =====
-      # update di atas versi lama tanpa diminta uninstall dulu. Kalau secret
-      # QR_KEYSTORE_BASE64 belum diisi (build pertama kali), workflow ini
-      # BIKIN keystore baru lalu mengunggahnya sebagai artifact — ambil
-      # sekali, simpan sebagai secret, dan build-build selanjutnya otomatis
-      # memakai keystore yang sama terus. Lihat README.md bagian
-      # "Menyamakan tanda tangan APK (wajib untuk Cek Update)".
+      # DIPERBAIKI: Menambahkan fallback default agar password tidak pernah kosong (null)
       - name: Siapkan keystore signing
         id: keystore
         run: |
           mkdir -p keystore
           if [ -n "${{ secrets.QR_KEYSTORE_BASE64 }}" ]; then
             echo "${{ secrets.QR_KEYSTORE_BASE64 }}" | base64 -d > keystore/qr-debug.keystore
-            echo "store_pass=${{ secrets.QR_KEYSTORE_PASSWORD }}" >> "$GITHUB_OUTPUT"
-            echo "key_alias=${{ secrets.QR_KEYSTORE_ALIAS }}" >> "$GITHUB_OUTPUT"
-            echo "key_pass=${{ secrets.QR_KEYSTORE_PASSWORD }}" >> "$GITHUB_OUTPUT"
+            STORE_PASS="${{ secrets.QR_KEYSTORE_PASSWORD }}"
+            KEY_ALIAS="${{ secrets.QR_KEY_ALIAS }}"
+            KEY_PASS="${{ secrets.QR_KEY_PASSWORD }}"
+            
+            echo "store_pass=${STORE_PASS:-qrcbtdecoder123}" >> "$GITHUB_OUTPUT"
+            echo "key_alias=${KEY_ALIAS:-qrcbtdecoder}" >> "$GITHUB_OUTPUT"
+            echo "key_pass=${KEY_PASS:-${STORE_PASS:-qrcbtdecoder123}}" >> "$GITHUB_OUTPUT"
             echo "generated=false" >> "$GITHUB_OUTPUT"
           else
             keytool -genkeypair -v \
@@ -77,11 +72,17 @@ jobs:
       - name: Set env keystore (password/alias)
         run: |
           echo "QR_KEYSTORE_PASSWORD=${{ steps.keystore.outputs.store_pass }}" >> "$GITHUB_ENV"
-          echo "QR_KEYSTORE_ALIAS=${{ steps.keystore.outputs.key_alias }}" >> "$GITHUB_ENV"
-          echo "QR_KEYSTORE_PASSWORD=${{ steps.keystore.outputs.key_pass }}" >> "$GITHUB_ENV"
+          echo "QR_KEY_ALIAS=${{ steps.keystore.outputs.key_alias }}" >> "$GITHUB_ENV"
+          echo "QR_KEY_PASSWORD=${{ steps.keystore.outputs.key_pass }}" >> "$GITHUB_ENV"
 
+      # DIPERBAIKI: Meneruskan variabel baik lewat ENV maupun properti Gradle (-P)
       - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
+        run: >
+          gradle assembleDebug --no-daemon
+          -PQR_KEYSTORE_PATH="$QR_KEYSTORE_PATH"
+          -PQR_KEYSTORE_PASSWORD="$QR_KEYSTORE_PASSWORD"
+          -PQR_KEY_ALIAS="$QR_KEY_ALIAS"
+          -PQR_KEY_PASSWORD="$QR_KEY_PASSWORD"
 
       - name: Read version from app/build.gradle
         id: ver
@@ -97,7 +98,7 @@ jobs:
           {
             "versionCode": ${{ steps.ver.outputs.code }},
             "versionName": "${{ steps.ver.outputs.name }}",
-            "apkUrl": "https://github.com/${{ github.repository }}/releases/latest/download/app-debug.apk",
+            "apkUrl": "https://github.com{{ github.repository }}/releases/latest/download/app-debug.apk",
             "changelog": "Build otomatis dari commit ${{ github.sha }}"
           }
           JSON
@@ -118,9 +119,6 @@ jobs:
             app/build/outputs/apk/debug/app-debug.apk
             version.json
 
-      # Hanya terpicu saat keystore baru dibuat (belum ada secret).
-      # WAJIB diambil & disimpan sebagai secret, baru fitur update bisa
-      # dipercaya untuk build-build selanjutnya.
       - name: Simpan keystore baru sebagai artifact (WAJIB disimpan jadi secret)
         if: steps.keystore.outputs.generated == 'true'
         run: base64 -w0 keystore/qr-debug.keystore > keystore-base64.txt
