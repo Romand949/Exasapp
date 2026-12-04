@@ -92,11 +92,12 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
 
-      - name: Read version from app/build.gradle
+      - name: Read version from build.gradle
         id: ver
         run: |
-          VERSION_CODE=$(grep -m1 "versionCode" app/build.gradle | grep -o '[0-9]\+')
-          VERSION_NAME=$(grep -m1 "versionName" app/build.gradle | sed -E 's/.*versionName "([^"]+)".*/\1/')
+          GRADLE_FILE=$(ls app/build.gradle app/build.gradle.kts 2>/dev/null | head -n 1)
+          VERSION_CODE=$(grep -m1 "versionCode" "$GRADLE_FILE" | grep -o '[0-9]\+' || echo "${{ github.run_number }}")
+          VERSION_NAME=$(grep -m1 "versionName" "$GRADLE_FILE" | sed -E 's/.*versionName[[:space:]]*=?"([^"]+)".*/\1/' || echo "1.0.${{ github.run_number }}")
           echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
 
